@@ -46,6 +46,7 @@ func GenerateGmRoot() (*GmCACert, error) {
 		IsCA:                  true,
 		MaxPathLenZero:        false,
 	}
+	tmpl.SignatureAlgorithm = x509.SM2WithSM3
 
 	certDER, err := x509.CreateCertificate(&tmpl, &tmpl, &priv.PublicKey, priv)
 	if err != nil {
@@ -109,6 +110,7 @@ func GenKeyAndCert(hosts []string, keyFile, certFile string, types int) error {
 		ExtKeyUsage:           extKeyUsage,
 		BasicConstraintsValid: true,
 	}
+	tmpl.SignatureAlgorithm = x509.SM2WithSM3
 
 	for _, h := range hosts {
 		if ip := net.ParseIP(h); ip != nil {
@@ -203,6 +205,7 @@ func (c *GmCACert) GenerateGmCert(keyFile, certFile string, types int) error {
 		BasicConstraintsValid: true,
 		IsCA:                  false,
 	}
+	tmpl.SignatureAlgorithm = x509.SM2WithSM3
 
 	for _, host := range c.Hosts {
 		if ip := net.ParseIP(host); ip != nil {
