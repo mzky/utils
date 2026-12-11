@@ -17,6 +17,9 @@ import (
 var (
 	TlsConfig  *tls.Config
 	TlcpConfig *tlcp.Config
+
+	TLSCipherSuites  []uint16
+	TLCPCipherSuites []uint16
 )
 
 type httpRedirectListener struct {
@@ -103,7 +106,7 @@ func BuildListener(mode, addr, certFile, keyFile, signCert, signKey, encCert, en
 	}
 
 	ln = newHTTPRedirectListener(ln)
-	if mode == "tls" || mode == "auto" {
+	if mode == "tls" || mode == "rsa" || mode == "auto" {
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
 			return nil, fmt.Errorf("加载标准 TLS 证书: %w", err)
@@ -111,6 +114,7 @@ func BuildListener(mode, addr, certFile, keyFile, signCert, signKey, encCert, en
 		TlsConfig = &tls.Config{
 			NextProtos:   []string{"http/1.1"},
 			Certificates: []tls.Certificate{cert},
+			CipherSuites: TLSCipherSuites,
 		}
 	}
 
@@ -123,7 +127,10 @@ func BuildListener(mode, addr, certFile, keyFile, signCert, signKey, encCert, en
 		if err != nil {
 			return nil, fmt.Errorf("加载 TLCP 加密证书: %w", err)
 		}
-		TlcpConfig = &tlcp.Config{Certificates: []tlcp.Certificate{sign, enc}}
+		TlcpConfig = &tlcp.Config{
+			Certificates: []tlcp.Certificate{sign, enc},
+			CipherSuites: TLCPCipherSuites,
+		}
 	}
 
 	switch mode {
