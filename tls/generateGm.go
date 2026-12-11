@@ -192,7 +192,6 @@ func (c *GmCACert) GenerateGmCert(keyFile, certFile string, types int) error {
 		SerialNumber: SerialNumber(),
 		Subject: pkix.Name{
 			Organization:       []string{"BJCA"},
-			CommonName:         c.Hosts[0],
 			OrganizationalUnit: []string{UserAndHostname()},
 			Country:            []string{"CN"},
 			Locality:           []string{"BeiJing"},
@@ -210,9 +209,21 @@ func (c *GmCACert) GenerateGmCert(keyFile, certFile string, types int) error {
 	for _, host := range c.Hosts {
 		if ip := net.ParseIP(host); ip != nil {
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+			// 优先选取非回环的 IPv4 作为证书 CN，避免浏览器主显示名出现 ::1 / 127.0.0.1
+			if tmpl.Subject.CommonName == "" && IsIPv4(host) &&
+				!IsSameIP(host, "127.0.0.1") && !IsSameIP(host, "::1") {
+				tmpl.Subject.CommonName = host
+			}
 		} else {
 			tmpl.DNSNames = append(tmpl.DNSNames, host)
+			// 没有合适 IPv4 时，使用第一个域名作为 CN，优于回环地址
+			if tmpl.Subject.CommonName == "" {
+				tmpl.Subject.CommonName = host
+			}
 		}
+	}
+	if tmpl.Subject.CommonName == "" {
+		tmpl.Subject.CommonName = c.Hosts[0]
 	}
 
 	// 使用根证书签名生成子证书
@@ -229,6 +240,59 @@ func (c *GmCACert) GenerateGmCert(keyFile, certFile string, types int) error {
 	defer certOut.Close()
 	pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 	return nil
+}
+
+// GenerateGmClientCert 使用国密根证书签发客户端证书（用于双向 TLS 认证）
+// 生成的证书 ExtKeyUsage 为 ClientAuth，默认有效期 1 年
+func (c *GmCACert) GenerateGmClientCert(keyFile, certFile string) error {
+	priv, err := sm2.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+
+	keyOut, err := os.Create(keyFile)
+	if err != nil {
+		return err
+	}
+	defer keyOut.Close()
+	privBytes, err := x509.WritePrivateKeyToPem(priv, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := keyOut.Write(privBytes); err != nil {
+		return err
+	}
+
+	tmpl := x509.Certificate{
+		SerialNumber: SerialNumber(),
+		Subject: pkix.Name{
+			Organization:       []string{"BJCA"},
+			CommonName:         "GM Client",
+			OrganizationalUnit: []string{UserAndHostname()},
+			Country:            []string{"CN"},
+			Locality:           []string{"BeiJing"},
+			Province:           []string{"BeiJing"},
+		},
+		NotBefore:             time.Now().AddDate(0, -1, 0),
+		NotAfter:              time.Now().AddDate(1, 0, 0),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  false,
+	}
+	tmpl.SignatureAlgorithm = x509.SM2WithSM3
+
+	certDER, err := x509.CreateCertificate(&tmpl, c.Cert, &priv.PublicKey, c.Key)
+	if err != nil {
+		return err
+	}
+
+	certOut, err := os.Create(certFile)
+	if err != nil {
+		return err
+	}
+	defer certOut.Close()
+	return pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 }
 
 func GmCertificateInfo(certPath string) (*x509.Certificate, error) {
