@@ -5,15 +5,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	uuid "github.com/satori/go.uuid"
+	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"os"
 	"strings"
 )
 
 func GetUUID() string {
-	str := fmt.Sprintf("%s", uuid.Must(uuid.NewV4()))
-	return str
+	return uuid.NewString()
 }
 
 // GetMaxValue 获取最大值
